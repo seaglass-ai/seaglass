@@ -15,7 +15,6 @@ If the Seaglass tools are missing, or a call comes back unauthenticated, the
 user signs in again by running `/mcp auth seaglass`
 and approving in the browser.
 
-Three commands come with it: `/seaglass:status`
-checks the connection, `/seaglass:recall` loads
-context on a topic, and `/seaglass:checkpoint` saves
-what this conversation produced.
+Three commands come with it: `/seaglass:status` checks
+the connection, `/seaglass:search` looks something up,
+and `/seaglass:store` saves the text after it.

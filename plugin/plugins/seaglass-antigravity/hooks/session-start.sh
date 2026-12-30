@@ -1,15 +1,15 @@
 #!/bin/bash
 # SessionStart hook for the seaglass plugin. Host-neutral: runs under Claude
 # Code (CLAUDE_ENV_FILE / CLAUDE_PLUGIN_ROOT), ChatGPT/Codex (PLUGIN_ROOT /
-# PLUGIN_DATA), and Cursor, Gemini CLI and Antigravity, whose hooks files pass
-# `cursor`, `gemini` or `agy` as the first argument.
+# PLUGIN_DATA), and Cursor, Gemini CLI, Antigravity and Grok Build, whose hooks
+# files pass `cursor`, `gemini`, `agy` or `grok` as the first argument.
 #
-# Persists per-session state under the plugin data dir, pins CLI/stdio write
-# attribution on Claude, and states the session's transport as model-visible
-# SessionStart context: a signed-in CLI means CLI mode (the transport line, and
-# what `seaglass session start` prints: the profile and the resume briefing); anything else means the Seaglass tools, with a
-# pointer to start_session and, once ever, the CLI install offer. It
-# never blocks the session.
+# Pins CLI/stdio write attribution on Claude, and states the session's transport
+# as model-visible SessionStart context: a signed-in CLI means CLI mode (the
+# transport line, and what `seaglass session start` prints: the profile, the
+# resume briefing and a first chat's welcome); anything else means the Seaglass
+# tools, with a pointer to start_session and, once ever, the CLI install offer.
+# It never blocks the session.
 set -uo pipefail
 SG_HOOK_HOST="${1:-}"
 . "${BASH_SOURCE[0]%/*}/lib/runtime.sh"
@@ -33,6 +33,8 @@ emit() {
         python3 -c 'import json,sys; print(json.dumps({"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":sys.argv[1]}}))' "$ctx"
     else
         # Gemini CLI documents this same envelope for SessionStart context.
+        # Grok Build documents no SessionStart output, but says it reads Claude
+        # Code's hooks, so it gets Claude's envelope; the live run checks it.
         # Codex also accepts model-visible SessionStart context; its exact
         # envelope is unverified against the live docs, so emit the shared
         # additionalContext shape and adjust this branch once confirmed.
@@ -47,9 +49,7 @@ SESSION_ID="$(sg_session_id "$INPUT_JSON")"
 # the writable CLAUDE_ENV_FILE carries SEAGLASS_CLIENT_SESSION_ID to the CLI +
 # stdio shim (forwarded as the x-seaglass-client-session header; the API
 # branches on it). Codex has no writable env file, so per-write CLI attribution
-# there is deferred (the MCP connector carries session identity server-side);
-# the id still lands in session state for the transcript hooks.
-sg_state_set "$SESSION_ID" client-session "$SESSION_ID"
+# there is deferred (the MCP connector carries session identity server-side).
 if [[ -n "$SESSION_ID" ]] && sg_is_claude_host; then
     printf 'export SEAGLASS_CLIENT_SESSION_ID=%q\n' "$SESSION_ID" >>"$CLAUDE_ENV_FILE"
 fi
@@ -58,24 +58,6 @@ fi
 # throwaway server session, and every write in the chat read as unstarted.
 if [[ -n "$SESSION_ID" ]]; then
     export SEAGLASS_CLIENT_SESSION_ID="$SESSION_ID"
-fi
-
-# Resolve the transcript-capture opt-in once and pin it into per-session state
-# so the per-turn Stop/PreCompact hooks (AfterAgent on Gemini) no-op without a
-# network round trip. Default off on any failure. On Claude, also mirror to
-# CLAUDE_ENV_FILE (the original fast path); the state file is the cross-host
-# source of truth. Cursor and Antigravity stay off: their transcript formats
-# have not been checked against the upload, and their hooks files register no
-# per-turn flush. Gemini's uploads name its own format (sg_transcript_format).
-if sg_is_cursor_host || sg_is_agy_host; then
-    sg_state_set "$SESSION_ID" capture off
-elif command -v seaglass >/dev/null 2>&1; then
-    CAPTURE="$(sg_with_timeout 10 seaglass session transcript-config 2>/dev/null || echo off)"
-    [[ "$CAPTURE" == "on" ]] || CAPTURE="off"
-    sg_state_set "$SESSION_ID" capture "$CAPTURE"
-    if sg_is_claude_host; then
-        printf 'export SEAGLASS_TRANSCRIPT_CAPTURE=%s\n' "$CAPTURE" >>"$CLAUDE_ENV_FILE"
-    fi
 fi
 
 # The installer URL is filled in per distribution channel at publish time; an
@@ -95,18 +77,18 @@ INSTALL_HINT="run \`curl -fsSL ${INSTALL_URL} | bash\`"
 # nothing (2026-09-23).
 ORIENT="Seaglass is on its tools in this session. At the start of a conversation that touches the user's work, people, projects or past decisions, call its \`start_session\` tool before any other Seaglass call: it returns who the user is, their preferences and their own instructions, and a map of the libraries and collections you can reach. Then do what the user's message calls for, as you would have without the call: what it returns is context for that work."
 
-# Cursor, Gemini CLI and Antigravity: the plugin or extension ships the
-# connector and its always-on context (Cursor's and Antigravity's rules,
-# Gemini's GEMINI.md) names start_session, so the tools are the transport
-# whatever the CLI's state. The CLI branch below would contradict that, and none
-# of these hosts has an env file to carry the session id to the agent's own CLI
-# calls, so their writes would land outside the session this hook started. No
-# CLI offer either: on Cursor and Antigravity the transcript capture it carries
-# is not wired up, and on Gemini the capture above already runs whenever a
-# signed-in CLI is present. On Antigravity this also keeps the hook's stdout to
-# the one JSON object its strict parser accepts; the plugin's rule, not this
-# line, says how to reach the lazily loaded tools, so that is said once.
-if sg_is_cursor_host || sg_is_gemini_host || sg_is_agy_host; then
+# Cursor, Gemini CLI, Antigravity and Grok Build: the plugin or extension ships
+# the connector and its always-on context (Cursor's and Antigravity's rules,
+# Gemini's GEMINI.md, this hook's line on Grok, unverified to reach the model)
+# names start_session, so the tools are the transport whatever the CLI's state.
+# The CLI branch below would contradict that, and none of these hosts has an
+# env file to carry the session id to the agent's own CLI calls, so their
+# writes would land outside the session this hook started. No CLI offer either,
+# since the CLI would not be the transport. On Antigravity this also keeps the
+# hook's stdout to the one JSON object its strict parser accepts; the plugin's
+# rule, not this line, says how to reach the lazily loaded tools, so that is
+# said once.
+if sg_is_cursor_host || sg_is_gemini_host || sg_is_agy_host || sg_is_grok_host; then
     emit "$ORIENT"
     exit 0
 fi
@@ -122,7 +104,7 @@ if ! command -v seaglass >/dev/null 2>&1; then
     sg_flag_set cli-offer-made
     emit "$ORIENT
 
-The \`seaglass\` CLI is not installed here. It drives the same memory from a shell for less context per call. Offer it once, only if the work makes it relevant: ${INSTALL_HINT}, then \`seaglass auth login\`. This is the only time it is mentioned."
+The \`seaglass\` CLI is not installed here. It drives the same memory from a shell for less context per call. If the work makes it relevant, offer it to the user once: they can ${INSTALL_HINT}, then sign in with \`seaglass auth login\`, or you can run both for them if they say yes."
     exit 0
 fi
 
@@ -136,10 +118,10 @@ The \`seaglass\` CLI is installed but not signed in, so this session uses the Se
 fi
 
 # CLI mode: a signed-in CLI is the transport for this session.
-TRANSPORT="The \`seaglass\` CLI is signed in here, so it is the transport for this session: run the Seaglass operations as \`seaglass\` commands, as the \`seaglass-cli\` skill spells them."
+TRANSPORT="The \`seaglass\` CLI is signed in here, so it is the transport for this session: run the Seaglass operations as \`seaglass\` commands, as the Seaglass \`cli\` skill spells them."
 
-# The CLI's start_session: the profile, the preferences, any setup step and the
-# resume briefing of what this agent's other chats captured, and the server
+# The CLI's start_session: the profile, the preferences, any setup step, the
+# resume briefing of what this agent's other chats captured, a first chat's welcome, and the server
 # records that this session started.
 PROFILE="$(sg_with_timeout 10 seaglass session start 2>/dev/null || true)"
 if [[ -z "$PROFILE" ]]; then
