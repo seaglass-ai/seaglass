@@ -22,9 +22,9 @@ Update later with `gemini extensions update seaglass`.
 |---|---|
 | MCP server `seaglass` | The memory tools, signed in through the browser on first launch |
 | `GEMINI.md` | Calls `start_session` when a session turns to your work, and sends kept facts to Seaglass |
-| Skills | `seaglass-memory`, `checkpoint` and `seaglass-cli` |
-| Commands | `/seaglass:status`, `:recall` and `:checkpoint` |
-| Hooks | Session start and end, and transcript capture when the `seaglass` CLI is signed in and capture is on (macOS and Linux) |
+| Skills | `guide` and `cli` |
+| Commands | `/seaglass:status`, `:search` and `:store` |
+| Hooks | Session start and end (macOS and Linux) |
 
 On Windows the extension ships without hooks, because Gemini runs them in
 PowerShell there.

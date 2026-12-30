@@ -1,0 +1,12 @@
+{
+  "name": "seaglass",
+  "version": "0.10.1",
+  "description": "Persistent memory across your AI tools: connects Grok Build to the Seaglass memory layer and teaches it what to capture.",
+  "author": { "name": "Seaglass" },
+  "homepage": "https://github.com/seaglass-ai/seaglass",
+  "repository": "https://github.com/seaglass-ai/seaglass",
+  "keywords": ["memory", "context", "mcp", "wiki"],
+  "skills": "./skills/",
+  "hooks": "./hooks/grok-hooks.json",
+  "mcpServers": "./.mcp.json"
+}
